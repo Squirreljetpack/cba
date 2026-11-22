@@ -79,11 +79,10 @@ impl Command {
     }
 
     /// Detach the command.
-    /// Does nothing on unsupported platforms (not windows or unix), nor on BrowserPod,
-    /// whose `pre_exec` hooks hang the spawning process.
+    /// Does nothing on unsupported platforms (not windows or unix)
     pub fn detach(&mut self) -> &mut Self {
         cfg_if! {
-            if #[cfg(all(unix, not(target_vendor = "browserpod")))] {
+            if #[cfg(unix)] {
                 use std::os::unix::process::CommandExt;
 
                 unsafe {
