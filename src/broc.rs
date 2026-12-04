@@ -6,9 +6,12 @@ use log::{debug, trace};
 use std::{
     env,
     ffi::{OsStr, OsString},
+    io,
     path::Path,
-    process::{Child, ChildStdout, Command, Stdio, exit},
+    process::{Child, ChildStdout, Command, ExitStatus, Stdio, exit},
     sync::LazyLock,
+    thread,
+    time::{Duration, Instant},
 };
 
 /// Exit status helpers on `Child`.
@@ -20,6 +23,26 @@ impl Child {
             status.code().unwrap_or(1)
         } else {
             1
+        }
+    }
+
+    /// Wait up to `timeout` for the child to exit. If it is still running after
+    /// `timeout`, kill and reap it and return [`io::ErrorKind::TimedOut`].
+    pub fn wait_with_timeout(&mut self, timeout: Duration) -> io::Result<ExitStatus> {
+        let deadline = Instant::now() + timeout;
+        loop {
+            match self.try_wait()? {
+                Some(status) => return Ok(status),
+                None if Instant::now() >= deadline => {
+                    let _ = self.kill();
+                    let _ = self.wait();
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "child process timed out",
+                    ));
+                }
+                None => thread::sleep(Duration::from_millis(10)),
+            }
         }
     }
 }
@@ -207,6 +230,17 @@ impl Command {
             .status()
             .map(|status| status.success())
             .unwrap_or(false)
+    }
+
+    /// Spawn with null stdio and wait up to `timeout`. Kills and reaps the
+    /// child on timeout, returning [`io::ErrorKind::TimedOut`].
+    pub fn status_with_timeout(&mut self, timeout: Duration) -> io::Result<ExitStatus> {
+        let mut child = self
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
+        child.wait_with_timeout(timeout)
     }
 
     /// Platform-agnostic exec the command.
