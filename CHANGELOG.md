@@ -1,3 +1,13 @@
+## [0.8.4] - 2026-12-05
+
+### 🚀 Features
+
+- *(broc)* `Child::wait_with_timeout` and `Command::status_with_timeout` bound a child's runtime and kill it on timeout
+
+### 💼 Other
+
+- Revert the BrowserPod `pre_exec` gate
+
 ## [0.8.3] - 2026-11-20
 
 ### 🐛 Bug Fixes
