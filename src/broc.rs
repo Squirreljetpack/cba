@@ -501,9 +501,20 @@ pub fn has(name: &str) -> bool {
     })
 }
 
-/// The first of `candidates` that resolves on `PATH`.
-pub fn has_any<'a>(candidates: &[&'a str]) -> Option<&'a str> {
-    candidates.iter().copied().find(|name| has(name))
+/// The first of `candidates` that resolves: a `$NAME` candidate resolves to the
+/// value of the non-empty environment variable it names (arguments included),
+/// any other to its own name if it is on `PATH`.
+///
+/// The environment value is leaked so the result carries no lifetime; a
+/// candidate whose value is not valid UTF-8 is skipped.
+pub fn has_any(candidates: &[&'static str]) -> Option<&'static str> {
+    candidates.iter().find_map(|candidate| match candidate.strip_prefix('$') {
+        Some(var) => env::var(var)
+            .ok()
+            .filter(|value| !value.is_empty())
+            .map(|value| &*Box::leak(value.into_boxed_str())),
+        None => has(candidate).then_some(*candidate),
+    })
 }
 
 // ENV VARS
