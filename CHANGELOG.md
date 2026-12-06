@@ -1,3 +1,10 @@
+## [0.8.5] - 2026-12-06
+
+### 🚀 Features
+
+- *(broc)* `parse_cmdline` and `Command::from_cmdline` split a command line into a program and its arguments, following each platform's quoting rules
+- *(broc)* `has_any` returns the first of several program names that is present on `PATH`
+
 ## [0.8.4] - 2026-12-05
 
 ### 🚀 Features
