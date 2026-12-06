@@ -1,3 +1,9 @@
+## [0.9.0] - 2026-12-06
+
+### 🚀 Features
+
+- *(broc)* `has_any` resolves `$NAME` candidates from the environment — a non-empty value wins without a `PATH` check, arguments included — so callers can hand the result straight to `Command::from_cmdline`. Unprefixed candidates are still looked up on `PATH`, returning their own name. Candidates are `&'static str` and the result is `Option<&'static str>`; an environment value is leaked to keep it lifetime-free, and one that is not valid UTF-8 is skipped.
+
 ## [0.8.5] - 2026-12-06
 
 ### 🚀 Features
