@@ -75,6 +75,18 @@ impl Command {
         cmd
     }
 
+    /// Parse a command-line string (such as `$PAGER` or `$EDITOR`) into a [`Command`].
+    ///
+    /// If `cmdline` resolves directly as an executable path or `PATH` entry, it is
+    /// used whole without splitting (preserving unquoted paths containing spaces);
+    /// otherwise it is split using platform-native quoting rules ([`parse_cmdline`]).
+    pub fn from_cmdline(cmdline: impl AsRef<OsStr>) -> Option<Command> {
+        let (prog, args) = parse_cmdline(cmdline)?;
+        let mut cmd = Command::new(prog);
+        cmd.args(args);
+        Some(cmd)
+    }
+
     /// [`arg`](Command::arg), returning the command.
     pub fn with_arg<S: AsRef<OsStr>>(mut self, arg: S) -> Self {
         self.arg(arg);
@@ -489,6 +501,11 @@ pub fn has(name: &str) -> bool {
     })
 }
 
+/// The first of `candidates` that resolves on `PATH`.
+pub fn has_any<'a>(candidates: &[&'a str]) -> Option<&'a str> {
+    candidates.iter().copied().find(|name| has(name))
+}
+
 // ENV VARS
 define_collection_wrapper!(
     #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -527,5 +544,228 @@ impl EnvVars {
     /// Returns an iterator of borrowed `(&str, &str)` pairs suitable for passing directly into `Command::envs`.
     pub fn as_strs(&self) -> impl Iterator<Item = (&str, &str)> {
         self.iter().map(|(k, v)| (k.as_str(), v.as_str()))
+    }
+}
+
+/// Parse an environment-style command line (e.g. `$PAGER`, `$EDITOR`) into `(program, args)`.
+///
+/// Whole-path fast path: if `cmdline` (trimmed when UTF-8) resolves directly via
+/// [`which::which`], it is returned intact with empty `args` so unquoted paths
+/// containing spaces (such as `C:\Program Files\Git\usr\bin\less.exe`) are preserved.
+/// Otherwise UTF-8 input is tokenized with POSIX quoting on Unix and
+/// `CommandLineToArgvW` backslash/quote rules on Windows.
+pub fn parse_cmdline(cmdline: impl AsRef<OsStr>) -> Option<(OsString, Vec<OsString>)> {
+    let raw = cmdline.as_ref();
+    if raw.is_empty() {
+        return None;
+    }
+    let probe: &OsStr = match raw.to_str() {
+        Some(s) => {
+            let trimmed = s.trim();
+            if trimmed.is_empty() {
+                return None;
+            }
+            OsStr::new(trimmed)
+        }
+        None => raw,
+    };
+    if which::which(probe).is_ok() {
+        return Some((probe.to_os_string(), Vec::new()));
+    }
+
+    let s = raw.to_str()?;
+    let words = split_cmdline(s)?;
+    let mut it = words.into_iter().map(OsString::from);
+    let prog = it.next()?;
+    Some((prog, it.collect()))
+}
+
+/// Split a command-line string into words using platform-native quoting rules
+/// (POSIX shell quoting on Unix, `CommandLineToArgvW` rules on Windows).
+/// Returns `None` if empty or if quotes/escapes are unterminated.
+pub fn split_cmdline(s: &str) -> Option<Vec<String>> {
+    #[cfg(windows)]
+    {
+        split_windows_cmdline(s)
+    }
+    #[cfg(not(windows))]
+    {
+        split_posix_cmdline(s)
+    }
+}
+
+fn split_posix_cmdline(s: &str) -> Option<Vec<String>> {
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Mode {
+        Unquoted,
+        Single,
+        Double,
+    }
+
+    let mut mode = Mode::Unquoted;
+    let mut words = Vec::new();
+    let mut cur = String::new();
+    let mut has_token = false;
+    let mut chars = s.chars();
+
+    while let Some(c) = chars.next() {
+        match mode {
+            Mode::Unquoted => match c {
+                c if c.is_ascii_whitespace() => {
+                    if has_token {
+                        words.push(std::mem::take(&mut cur));
+                        has_token = false;
+                    }
+                }
+                '\'' => {
+                    has_token = true;
+                    mode = Mode::Single;
+                }
+                '"' => {
+                    has_token = true;
+                    mode = Mode::Double;
+                }
+                '\\' => {
+                    has_token = true;
+                    match chars.next() {
+                        Some('\n') => {}
+                        Some(next) => cur.push(next),
+                        None => return None,
+                    }
+                }
+                other => {
+                    has_token = true;
+                    cur.push(other);
+                }
+            },
+            Mode::Single => {
+                if c == '\'' {
+                    mode = Mode::Unquoted;
+                } else {
+                    cur.push(c);
+                }
+            }
+            Mode::Double => match c {
+                '"' => mode = Mode::Unquoted,
+                '\\' => match chars.next() {
+                    Some('\n') => {}
+                    Some(next @ ('$' | '`' | '"' | '\\')) => cur.push(next),
+                    Some(next) => {
+                        cur.push('\\');
+                        cur.push(next);
+                    }
+                    None => return None,
+                },
+                other => cur.push(other),
+            },
+        }
+    }
+
+    if mode != Mode::Unquoted {
+        return None;
+    }
+    if has_token {
+        words.push(cur);
+    }
+    (!words.is_empty()).then_some(words)
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn split_windows_cmdline(s: &str) -> Option<Vec<String>> {
+    let mut words = Vec::new();
+    let mut cur = String::new();
+    let mut has_token = false;
+    let mut in_quotes = false;
+    let mut chars = s.chars().peekable();
+
+    while chars.peek().is_some() {
+        let mut bs = 0usize;
+        while chars.peek() == Some(&'\\') {
+            chars.next();
+            bs += 1;
+        }
+        if bs > 0 {
+            has_token = true;
+            if chars.peek() == Some(&'"') {
+                chars.next();
+                cur.extend(std::iter::repeat_n('\\', bs / 2));
+                if bs.is_multiple_of(2) {
+                    if in_quotes && chars.peek() == Some(&'"') {
+                        chars.next();
+                        cur.push('"');
+                    } else {
+                        in_quotes = !in_quotes;
+                    }
+                } else {
+                    cur.push('"');
+                }
+            } else {
+                cur.extend(std::iter::repeat_n('\\', bs));
+            }
+            continue;
+        }
+
+        let Some(c) = chars.next() else { break };
+        match c {
+            '"' => {
+                has_token = true;
+                if in_quotes && chars.peek() == Some(&'"') {
+                    chars.next();
+                    cur.push('"');
+                } else {
+                    in_quotes = !in_quotes;
+                }
+            }
+            c if !in_quotes && c.is_ascii_whitespace() => {
+                if has_token {
+                    words.push(std::mem::take(&mut cur));
+                    has_token = false;
+                }
+            }
+            other => {
+                has_token = true;
+                cur.push(other);
+            }
+        }
+    }
+
+    if in_quotes {
+        return None;
+    }
+    if has_token {
+        words.push(cur);
+    }
+    (!words.is_empty()).then_some(words)
+}
+
+#[cfg(test)]
+mod cmdline_tests {
+    use super::*;
+
+    #[test]
+    fn posix_and_windows_cmdline_splitting() {
+        assert_eq!(
+            split_posix_cmdline("mm pager --wrap"),
+            Some(vec!["mm".into(), "pager".into(), "--wrap".into()])
+        );
+        assert_eq!(
+            split_posix_cmdline("'/opt/my app/mm' \"pager\" ''"),
+            Some(vec!["/opt/my app/mm".into(), "pager".into(), "".into()])
+        );
+        assert_eq!(split_posix_cmdline("mm 'unclosed"), None);
+
+        assert_eq!(
+            split_windows_cmdline(r#"C:\Users\me\bin\mm.exe pager"#),
+            Some(vec![r#"C:\Users\me\bin\mm.exe"#.into(), "pager".into()])
+        );
+        assert_eq!(
+            split_windows_cmdline(r#""C:\Program Files\mm\mm.exe" pager --arg="a\"b""#),
+            Some(vec![
+                r#"C:\Program Files\mm\mm.exe"#.into(),
+                "pager".into(),
+                r#"--arg=a"b"#.into(),
+            ])
+        );
+        assert_eq!(split_windows_cmdline(r#""C:\unclosed"#), None);
     }
 }
