@@ -319,9 +319,46 @@ pub fn shell_quote(s: impl AsRef<OsStr>) -> Option<String> {
 fn shell_quote_impl(s: &str) -> String {
     if cfg!(windows) {
         if current_shell() == "cmd.exe" {
-            let mut quoted = String::new();
-            quoted.push('"');
+            shell_quote_with(s, ShellFlavor::Cmd)
+        } else {
+            shell_quote_with(s, ShellFlavor::PowerShell)
+        }
+    } else if cfg!(unix) {
+        shell_quote_with(s, ShellFlavor::Posix)
+    } else {
+        s.into()
+    }
+}
 
+/// The quoting rules of a shell family.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShellFlavor {
+    /// POSIX-family shells (sh, bash, zsh, …): `'…'` with `'` escaped as `'\''`.
+    Posix,
+    /// Fish: `'…'` with `\` escaped as `\\` and `'` escaped as `\'`.
+    Fish,
+    /// PowerShell: `'…'` with `'` escaped by doubling it.
+    PowerShell,
+    /// cmd.exe: `"…"` with `"` and `%` escaped by doubling them.
+    Cmd,
+}
+
+/// Quote `s` for placement inside a string submitted to a shell of `flavor`.
+///
+/// ```
+/// use cba::broc::{ShellFlavor, shell_quote_with};
+///
+/// assert_eq!(shell_quote_with("it's", ShellFlavor::Posix), r#"'it'\''s'"#);
+/// assert_eq!(shell_quote_with("it's", ShellFlavor::Fish), r#"'it\'s'"#);
+/// ```
+pub fn shell_quote_with(s: &str, flavor: ShellFlavor) -> String {
+    match flavor {
+        ShellFlavor::Posix => format!("'{}'", s.replace('\'', r"'\''")),
+        ShellFlavor::Fish => format!("'{}'", s.replace('\\', r"\\").replace('\'', r"\'")),
+        ShellFlavor::PowerShell => format!("'{}'", s.replace('\'', "''")),
+        ShellFlavor::Cmd => {
+            let mut quoted = String::with_capacity(s.len() + 2);
+            quoted.push('"');
             for c in s.chars() {
                 match c {
                     '"' => quoted.push_str(r#""""#),
@@ -329,22 +366,9 @@ fn shell_quote_impl(s: &str) -> String {
                     _ => quoted.push(c),
                 }
             }
-
             quoted.push('"');
             quoted
-        } else {
-            // PowerShell: wrap in single quotes, escape internal single quotes by doubling them.
-            // e.g., C:\Path's "With" Space -> 'C:\Path''s "With" Space'
-            let escaped = s.replace('\'', "''");
-            format!("'{}'", escaped)
         }
-    } else if cfg!(unix) {
-        // Unix shells: wrap in single quotes, escape internal single quotes
-        // e.g., /path/it's/here -> '/path/it'\''s/here'
-        let escaped = s.replace('\'', r"'\''");
-        format!("'{}'", escaped)
-    } else {
-        s.into()
     }
 }
 
