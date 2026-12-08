@@ -6,9 +6,11 @@ use log::{debug, trace};
 use std::{
     env,
     ffi::{OsStr, OsString},
+    fmt,
     io,
     path::Path,
     process::{Child, ChildStdout, Command, ExitStatus, Stdio, exit},
+    str::FromStr,
     sync::LazyLock,
     thread,
     time::{Duration, Instant},
@@ -341,6 +343,43 @@ pub enum ShellFlavor {
     PowerShell,
     /// cmd.exe: `"…"` with `"` and `%` escaped by doubling them.
     Cmd,
+}
+
+impl ShellFlavor {
+    /// The name this flavor is declared by in configuration and conditions.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ShellFlavor::Posix => "posix",
+            ShellFlavor::Fish => "fish",
+            ShellFlavor::PowerShell => "powershell",
+            ShellFlavor::Cmd => "cmd",
+        }
+    }
+}
+
+impl fmt::Display for ShellFlavor {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// A shell flavor name that matches no known shell family.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("unknown shell flavor '{0}'")]
+pub struct ParseShellFlavorError(pub String);
+
+impl FromStr for ShellFlavor {
+    type Err = ParseShellFlavorError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Ok(match s {
+            "posix" => ShellFlavor::Posix,
+            "fish" => ShellFlavor::Fish,
+            "powershell" => ShellFlavor::PowerShell,
+            "cmd" => ShellFlavor::Cmd,
+            _ => return Err(ParseShellFlavorError(s.to_string())),
+        })
+    }
 }
 
 /// Quote `s` for placement inside a string submitted to a shell of `flavor`.
