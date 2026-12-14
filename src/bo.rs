@@ -239,17 +239,17 @@ pub fn load_type<T, E: std::fmt::Display>(
 /// ```
 pub fn load_type_or_default<T: Default, E: std::fmt::Display>(
     path: impl AsRef<Path>,
-    target: Option<&str>,
+    on_err: Option<&mut dyn FnMut(String)>,
     str_loader: impl Fn(&str) -> Result<T, E>,
 ) -> T {
     let path = path.as_ref();
     if path.is_file() {
         let res = load_type(path, &str_loader).prefix("Using default config due to errors");
-        match target {
-            Some(target) => match res {
+        match on_err {
+            Some(cb) => match res {
                 Ok(val) => val,
                 Err(err) => {
-                    log::warn!(target: target, "{err}");
+                    cb(err.to_string());
                     T::default()
                 }
             },
