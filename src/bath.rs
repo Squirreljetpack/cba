@@ -145,6 +145,16 @@ pub impl<T: AsRef<Path>> T {
     }
 }
 
+/// Render `path` with the user's home directory abbreviated to `~`.
+#[cfg(feature = "dirs")]
+pub fn collapse_tilde(path: impl AsRef<Path>) -> String {
+    let path = path.as_ref();
+    match crate::birs::home_dir() {
+        Some(home) => path.display_short(&home),
+        None => path.to_string_lossy().into(),
+    }
+}
+
 /// Expands `~` at the start of a path or glob pattern to the user's home directory.
 #[cfg(feature = "dirs")]
 pub fn expand_tilde(pattern: &str) -> String {
