@@ -1,3 +1,14 @@
+## [0.9.1] - 2026-12-19
+
+### 🚀 Features
+
+- *(broc)* Add cross-platform parse_cmdline and Command::from_cmdline
+- *(broc)* [**breaking**] Resolve $NAME candidates in has_any
+- *(broc)* Add ShellFlavor and shell_quote_with
+- Display/FromStr for ShellFlavor
+- *(bo)* Take Option error callback in load_type_or_default
+- Add collapse_tilde path display helper
+
 ## [0.9.0] - 2026-12-06
 
 ### 🚀 Features
