@@ -19,11 +19,10 @@ pub impl<T: AsRef<Path>> T {
     fn filename(&self) -> Result<&str, StringError> {
         let path = self.as_ref();
 
-        let err_prefix = format!("Failed to determine basename of {path:?}");
         path.file_name()
-            .ok_or(StringError(err_prefix.clone()))?
+            .ok_or_else(|| StringError(format!("Failed to determine basename of {path:?}")))?
             .to_str()
-            .ok_or(StringError(err_prefix))
+            .ok_or_else(|| StringError(format!("Failed to determine basename of {path:?}")))
     }
 
     /// Get the owned (lossy) basename of a valid path (for display purposes).

@@ -140,7 +140,7 @@ impl Command {
                         // enough for a long while. If this ever becomes a problem in the future, we should
                         // be able to switch to `_Fork`.
                         match libc::fork() {
-                            -1 => (),
+                            -1 => return Err(io::Error::last_os_error()),
                             0 => (),
                             _ => libc::_exit(0),
                         }
@@ -169,11 +169,12 @@ impl Command {
         self
     }
 
-    /// One-off spawn executable.
-    /// Logs the command in debug builds.
-    /// Prints error.
-    pub fn spawn_detached(&mut self) -> Option<Child> {
-        let ep = format!("Failed to spawn: {}", self.display());
+    /// One-off detached spawn of an executable.
+    ///
+    /// On Unix, reaps the short-lived intermediate double-fork child so it does
+    /// not linger as a zombie. Logs the command in debug builds and prints
+    /// errors.
+    pub fn spawn_detached(&mut self) -> bool {
         debug!("Spawning detached: {self:?}");
 
         self.stdin(Stdio::null())
@@ -181,7 +182,22 @@ impl Command {
             .stderr(Stdio::null())
             .detach();
 
-        self.spawn().prefix(&ep)._ebog()
+        let Some(mut child) = self
+            .spawn()
+            .prefix(format_args!("Failed to spawn: {}", self.display()))
+            ._ebog()
+        else {
+            return false;
+        };
+
+        #[cfg(unix)]
+        {
+            let _ = child.wait();
+        }
+        #[cfg(not(unix))]
+        let _ = &mut child;
+
+        true
     }
 
     /// Spawn command with piped stdout and null stderr.
@@ -193,7 +209,7 @@ impl Command {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
-            .prefix(format!("Failed to spawn: {}", self.display()))?;
+            .prefix(format_args!("Failed to spawn: {}", self.display()))?;
 
         match child.stdout.take() {
             Some(stdout) => Ok((child, stdout)),
@@ -212,7 +228,7 @@ impl Command {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .output()
-            .prefix(format!("Failed to spawn: {}", self.display()))?;
+            .prefix(format_args!("Failed to spawn: {}", self.display()))?;
 
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);
@@ -293,7 +309,7 @@ impl Command {
     pub fn _spawn(&mut self) -> Option<Child> {
         trace!("Spawning: {self:?}");
         self.spawn()
-            .prefix(format!("Could not spawn: {}", self.display()))
+            .prefix(format_args!("Could not spawn: {}", self.display()))
             ._elog()
     }
 }

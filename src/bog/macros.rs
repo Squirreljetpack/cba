@@ -5,18 +5,18 @@ pub use crate::{_ibog, _wbog, cbog, dbog, ebog, ibog, mbog, nbog, wbog};
 macro_rules! ibog {
     // With tag expressions
     ($($harg:expr),* ; $($arg:expr),*) => {{
-        $crate::BOGGER::bog(
+        $crate::BOGGER::bog_args(
             $crate::bog::BogLevel::INFO,
-            &format!($($harg),*),
-            &format!($($arg),*),
+            format_args!($($harg),*),
+            format_args!($($arg),*),
         );
     }};
     // Without tag
     ($($arg:expr),*) => {{
-        $crate::BOGGER::bog(
+        $crate::BOGGER::bog_args(
             $crate::bog::BogLevel::INFO,
-            "",
-            &format!($($arg),*),
+            format_args!(""),
+            format_args!($($arg),*),
         );
     }};
 }
@@ -25,17 +25,17 @@ macro_rules! ibog {
 /// Bog a `DEBUG` message, optionally tagged: `dbog!("tag"; "msg {}", x)`.
 macro_rules! dbog {
     ($($harg:expr),* ; $($arg:expr),*) => {{
-        $crate::BOGGER::bog(
+        $crate::BOGGER::bog_args(
             $crate::bog::BogLevel::DEBUG,
-            &format!($($harg),*),
-            &format!($($arg),*),
+            format_args!($($harg),*),
+            format_args!($($arg),*),
         );
     }};
     ($($arg:expr),*) => {{
-        $crate::BOGGER::bog(
+        $crate::BOGGER::bog_args(
             $crate::bog::BogLevel::DEBUG,
-            "",
-            &format!($($arg),*),
+            format_args!(""),
+            format_args!($($arg),*),
         );
     }};
 }
@@ -44,17 +44,17 @@ macro_rules! dbog {
 /// Bog an `ERROR` message, optionally tagged: `ebog!("tag"; "msg {}", x)`.
 macro_rules! ebog {
     ($($harg:expr),* ; $($arg:expr),*) => {{
-        $crate::BOGGER::bog(
+        $crate::BOGGER::bog_args(
             $crate::bog::BogLevel::ERROR,
-            &format!($($harg),*),
-            &format!($($arg),*),
+            format_args!($($harg),*),
+            format_args!($($arg),*),
         );
     }};
     ($($arg:expr),*) => {{
-        $crate::BOGGER::bog(
+        $crate::BOGGER::bog_args(
             $crate::bog::BogLevel::ERROR,
-            "",
-            &format!($($arg),*),
+            format_args!(""),
+            format_args!($($arg),*),
         );
     }};
 }
@@ -63,17 +63,17 @@ macro_rules! ebog {
 /// Bog a `WARN` message, optionally tagged: `wbog!("tag"; "msg {}", x)`.
 macro_rules! wbog {
     ($($harg:expr),* ; $($arg:expr),*) => {{
-        $crate::BOGGER::bog(
+        $crate::BOGGER::bog_args(
             $crate::bog::BogLevel::WARN,
-            &format!($($harg),*),
-            &format!($($arg),*),
+            format_args!($($harg),*),
+            format_args!($($arg),*),
         );
     }};
     ($($arg:expr),*) => {{
-        $crate::BOGGER::bog(
+        $crate::BOGGER::bog_args(
             $crate::bog::BogLevel::WARN,
-            "",
-            &format!($($arg),*),
+            format_args!(""),
+            format_args!($($arg),*),
         );
     }};
 }
@@ -82,17 +82,17 @@ macro_rules! wbog {
 /// Bog a `NOTE` message, optionally tagged: `nbog!("tag"; "msg {}", x)`.
 macro_rules! nbog {
     ($($harg:expr),* ; $($arg:expr),*) => {{
-        $crate::BOGGER::bog(
+        $crate::BOGGER::bog_args(
             $crate::bog::BogLevel::NOTE,
-            &format!($($harg),*),
-            &format!($($arg),*),
+            format_args!($($harg),*),
+            format_args!($($arg),*),
         );
     }};
     ($($arg:expr),*) => {{
-        $crate::BOGGER::bog(
+        $crate::BOGGER::bog_args(
             $crate::bog::BogLevel::NOTE,
-            "",
-            &format!($($arg),*),
+            format_args!(""),
+            format_args!($($arg),*),
         );
     }};
 }
@@ -101,17 +101,17 @@ macro_rules! nbog {
 /// Bog a tag-only message, with no level prefix: `mbog!("tag"; "msg {}", x)`.
 macro_rules! mbog {
     ($($harg:expr),* ; $($arg:expr),*) => {{
-        $crate::BOGGER::bog(
+        $crate::BOGGER::bog_args(
             $crate::bog::BogLevel::EMPTY,
-            &format!($($harg),*),
-            &format!($($arg),*),
+            format_args!($($harg),*),
+            format_args!($($arg),*),
         );
     }};
     ($($arg:expr),*) => {{
-        $crate::BOGGER::bog(
+        $crate::BOGGER::bog_args(
             $crate::bog::BogLevel::EMPTY,
-            "",
-            &format!($($arg),*),
+            format_args!(""),
+            format_args!($($arg),*),
         );
     }};
 }
@@ -120,17 +120,17 @@ macro_rules! mbog {
 /// Bog at a custom level: `cbog!("LABEL"; "tag"; "msg {}", x)`.
 macro_rules! cbog {
     ($discriminant:literal ; $($harg:expr),* ; $($arg:expr),*) => {{
-        $crate::BOGGER::bog(
+        $crate::BOGGER::bog_args(
             $crate::bog::BogLevel::CUSTOM($discriminant),
-            &format!($($harg),*),
-            &format!($($arg),*),
+            format_args!($($harg),*),
+            format_args!($($arg),*),
         );
     }};
     ($discriminant:literal ; $($arg:expr),*) => {{
-        $crate::BOGGER::bog(
+        $crate::BOGGER::bog_args(
             $crate::bog::BogLevel::CUSTOM($discriminant),
-            "",
-            &format!($($arg),*),
+            format_args!(""),
+            format_args!($($arg),*),
         );
     }};
 }
@@ -139,17 +139,17 @@ macro_rules! cbog {
 /// Bog a low-priority `WARN` message, optionally tagged.
 macro_rules! _wbog {
     ($($harg:expr),* ; $($arg:expr),*) => {{
-        $crate::BOGGER::bog(
+        $crate::BOGGER::bog_args(
             $crate::bog::BogLevel::_WRN,
-            &format!($($harg),*),
-            &format!($($arg),*),
+            format_args!($($harg),*),
+            format_args!($($arg),*),
         );
     }};
     ($($arg:expr),*) => {{
-        $crate::BOGGER::bog(
+        $crate::BOGGER::bog_args(
             $crate::bog::BogLevel::_WRN,
-            "",
-            &format!($($arg),*),
+            format_args!(""),
+            format_args!($($arg),*),
         );
     }};
 }
@@ -158,17 +158,17 @@ macro_rules! _wbog {
 /// Bog a low-priority `INFO` message, optionally tagged.
 macro_rules! _ibog {
     ($($harg:expr),* ; $($arg:expr),*) => {{
-        $crate::BOGGER::bog(
+        $crate::BOGGER::bog_args(
             $crate::bog::BogLevel::_NFO,
-            &format!($($harg),*),
-            &format!($($arg),*),
+            format_args!($($harg),*),
+            format_args!($($arg),*),
         );
     }};
     ($($arg:expr),*) => {{
-        $crate::BOGGER::bog(
+        $crate::BOGGER::bog_args(
             $crate::bog::BogLevel::_NFO,
-            "",
-            &format!($($arg),*),
+            format_args!(""),
+            format_args!($($arg),*),
         );
     }};
 }

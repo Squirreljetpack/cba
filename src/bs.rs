@@ -15,11 +15,14 @@ use std::{
 /// Prints error.
 pub fn is_executable(path: impl AsRef<Path>) -> bool {
     let path = path.as_ref();
-    let error_prefix = format!("Failed to check executability of {path:?}");
 
     #[cfg(unix)]
     {
-        let metadata = unwrap!(std::fs::metadata(path).prefix(&error_prefix)._ebog());
+        let metadata = unwrap!(
+            std::fs::metadata(path)
+                .prefix(format_args!("Failed to check executability of {path:?}"))
+                ._ebog()
+        );
         use std::os::unix::fs::PermissionsExt;
         metadata.permissions().mode() & 0o111 != 0
     }
@@ -36,7 +39,7 @@ pub fn is_executable(path: impl AsRef<Path>) -> bool {
 
     #[cfg(not(any(unix, windows)))]
     {
-        ebog!("{error_prefix}: unsupported platform.");
+        ebog!("Failed to check executability of {path:?}: unsupported platform.");
         false
     }
 }
@@ -117,9 +120,12 @@ pub fn permissions(path: &Path) -> [bool; 3] {
 /// Prints error.
 pub fn is_symlink(path: impl AsRef<Path>) -> bool {
     let path = path.as_ref();
-    let error_prefix = format!("Failed to check metadata of {path:?}");
 
-    let meta = unwrap!(fs::symlink_metadata(path).prefix(&error_prefix)._ebog());
+    let meta = unwrap!(
+        fs::symlink_metadata(path)
+            .prefix(format_args!("Failed to check metadata of {path:?}"))
+            ._ebog()
+    );
     meta.file_type().is_symlink()
 }
 

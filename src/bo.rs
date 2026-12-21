@@ -20,10 +20,10 @@ pub fn dump_type<'a, T, E: Error>(
 ) -> Result<(), StringError> {
     let path = path.as_ref();
     let type_name = std::any::type_name::<T>().rsplit("::").next().unwrap();
-    let error_prefix = format!("Failed to save {type_name} to {}", path.to_string_lossy());
+    let error_prefix = || format!("Failed to save {type_name} to {}", path.to_string_lossy());
 
-    let content = string_maker(input).prefix(&error_prefix)?;
-    fs::write(path, content).prefix(&error_prefix)
+    let content = string_maker(input).prefix_with(&error_prefix)?;
+    fs::write(path, content).prefix_with(&error_prefix)
 }
 
 /// Serializes a value to a temporary file beside `path`, then atomically replaces `path`.
@@ -40,28 +40,32 @@ pub fn dump_type_atomic<'a, T, E: Error>(
 ) -> Result<(), StringError> {
     let path = path.as_ref();
     let type_name = std::any::type_name::<T>().rsplit("::").next().unwrap();
-    let error_prefix = format!("Failed to save {type_name} to {}", path.to_string_lossy());
-    let content = string_maker(input).prefix(&error_prefix)?;
+    let error_prefix = || format!("Failed to save {type_name} to {}", path.to_string_lossy());
+    let content = string_maker(input).prefix_with(&error_prefix)?;
     let destination = symlink_destination(path);
     let parent = destination
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
 
-    let mut temporary = tempfile::NamedTempFile::new_in(parent).prefix(&error_prefix)?;
-    io::Write::write_all(temporary.as_file_mut(), content.as_bytes()).prefix(&error_prefix)?;
+    let mut temporary = tempfile::NamedTempFile::new_in(parent).prefix_with(&error_prefix)?;
+    io::Write::write_all(temporary.as_file_mut(), content.as_bytes())
+        .prefix_with(&error_prefix)?;
     if let Ok(metadata) = fs::metadata(&destination) {
         temporary
             .as_file_mut()
             .set_permissions(metadata.permissions())
-            .prefix(&error_prefix)?;
+            .prefix_with(&error_prefix)?;
     }
-    temporary.as_file_mut().sync_all().prefix(&error_prefix)?;
+    temporary
+        .as_file_mut()
+        .sync_all()
+        .prefix_with(&error_prefix)?;
     temporary
         .persist(&destination)
         .map(|_| ())
         .map_err(|error| error.error)
-        .prefix(&error_prefix)
+        .prefix_with(&error_prefix)
 }
 
 /// Resolves a chain of symlinks to the path that a write should target, or returns `path` when
@@ -201,14 +205,14 @@ pub fn load_type<T, E: std::fmt::Display>(
 ) -> Result<T, StringError> {
     let path = path.as_ref();
     let type_name = std::any::type_name::<T>().rsplit("::").next().unwrap();
-    let error_prefix = format!("Failed to load {type_name} from {}", path.to_string_lossy());
+    let error_prefix = || format!("Failed to load {type_name} from {}", path.to_string_lossy());
 
-    let mut file = fs::File::open(path).prefix(&error_prefix)?;
+    let mut file = fs::File::open(path).prefix_with(&error_prefix)?;
 
     let mut contents = String::new();
-    io::Read::read_to_string(&mut file, &mut contents).prefix(&error_prefix)?;
+    io::Read::read_to_string(&mut file, &mut contents).prefix_with(&error_prefix)?;
 
-    str_loader(&contents).prefix(&error_prefix)
+    str_loader(&contents).prefix_with(&error_prefix)
 }
 
 /// If the path exists, load from it, otherwise load from the provided default.

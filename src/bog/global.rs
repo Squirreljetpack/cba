@@ -213,6 +213,17 @@ impl BOGGER {
         }
     }
 
+    /// Log a lazily-formatted message at the given level; the arguments are only
+    /// formatted if the level passes the current filter.
+    #[inline]
+    pub fn bog_args(level: BogLevel, tag: fmt::Arguments<'_>, msg: fmt::Arguments<'_>) {
+        if let Some(b) = GLOBAL_BOGGER._lock().as_mut() {
+            if b.formatter.priority(&level) >= b.min_level.0 {
+                b.bog(level, &tag.to_string(), &msg.to_string());
+            }
+        }
+    }
+
     /// Set the minimum level to log.
     #[inline]
     pub fn filter_below(lvl: BogLevel) {

@@ -72,6 +72,18 @@ pub impl<T, E> Result<T, E> {
         }
     }
 
+    /// Convert Err(e) to the string '{prefix()}: {e}', calling `prefix` only on error.
+    #[inline]
+    fn prefix_with(self, prefix: impl FnOnce() -> String) -> Result<T, StringError>
+    where
+        E: std::fmt::Display,
+    {
+        match self {
+            Ok(val) => Ok(val),
+            Err(e) => Err(format!("{}: {e}", prefix()).into()),
+        }
+    }
+
     // logging
 
     /// Log the error.
