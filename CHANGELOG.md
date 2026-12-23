@@ -1,3 +1,16 @@
+## [0.9.2] - 2026-12-22
+
+### 🚀 Features
+
+- *(bog)* Add `BOGGER::bog_args` and format log macros lazily, skipping formatting for filtered levels
+- *(bait)* Add `ResultExt::prefix_with` for lazily formatted error prefixes
+
+### 🐛 Bug Fixes
+
+- *(broc)* Propagate `fork()` failure from `detach` instead of running un-detached and blocking in `spawn_detached`
+- *(broc)* Reap the intermediate double-fork child in `spawn_detached`
+- Format error prefixes lazily across `broc`, `bo`, `bs`, and `bath`
+
 ## [0.9.1] - 2026-12-19
 
 ### 🚀 Features
