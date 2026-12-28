@@ -55,11 +55,9 @@ impl Command {
     /// Use [`SHELL`] to create a command from a shell script
     /// On unix, the empty string is given to $0 so that subsequent args are fed to the script directly.
     pub fn from_script(script: &str, shell: &[OsString]) -> Self {
-        let (def_sh, def_arg) = &*SHELL;
-
         let mut cmd = if shell.is_empty() {
-            let mut cmd = Command::new(def_sh);
-            cmd.arg(def_arg);
+            let mut cmd = Command::new(&SHELL[0]);
+            cmd.args(&SHELL[1..]);
             cmd
         } else {
             let mut cmd = Command::new(&shell[0]);
@@ -496,8 +494,9 @@ pub fn display_sh_prog_and_args(prog: impl AsRef<OsStr>, args: &[impl AsRef<OsSt
     .to_string()
 }
 
-/// (shell path, shell arg)
-pub static SHELL: LazyLock<(String, String)> = LazyLock::new(|| {
+/// Default shell program and arguments for non-interactive script execution
+/// (e.g. `["pwsh.exe", "-NoProfile", "-Command"]`, `["cmd.exe", "/C"]`, or `["$SHELL", "-c"]`).
+pub static SHELL: LazyLock<Vec<String>> = LazyLock::new(|| {
     #[cfg(windows)]
     {
         // PSModulePath is the most reliable indicator that we are in a PowerShell-configured environment
@@ -512,24 +511,23 @@ pub static SHELL: LazyLock<(String, String)> = LazyLock::new(|| {
             } else {
                 "powershell.exe"
             };
-            (exe.to_string(), "-Command".to_string())
+            vec![exe.to_string(), "-NoProfile".to_string(), "-Command".to_string()]
         } else {
             // Fallback to COMSPEC for CMD
             let path = env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".to_string());
-            (path, "/C".to_string())
+            vec![path, "/C".to_string()]
         }
     }
     #[cfg(unix)]
     {
         let path = env::var("SHELL").unwrap_or_else(|_| "/bin/sh".to_string());
-        let flag = "-c".to_string();
-        (path, flag)
+        vec![path, "-c".to_string()]
     }
 });
 
 /// lowercase filename of [`SHELL`]
 pub fn current_shell() -> String {
-    if let Some(name) = Path::new(&SHELL.0).file_name().and_then(|n| n.to_str()) {
+    if let Some(name) = Path::new(&SHELL[0]).file_name().and_then(|n| n.to_str()) {
         return name.to_ascii_lowercase();
     }
     String::new()
@@ -921,5 +919,33 @@ mod cmdline_tests {
             ])
         );
         assert_eq!(split_windows_cmdline(r#""C:\unclosed"#), None);
+    }
+
+    #[test]
+    fn from_script_uses_default_shell_args() {
+        let cmd = Command::from_script("echo hi", &[]);
+        assert_eq!(cmd.get_program(), OsStr::new(&SHELL[0]));
+        let args: Vec<&OsStr> = cmd.get_args().collect();
+
+        #[cfg(windows)]
+        {
+            if current_shell() == "cmd.exe" {
+                assert_eq!(args, [OsStr::new("/C"), OsStr::new("echo hi")]);
+            } else {
+                assert_eq!(
+                    args,
+                    [
+                        OsStr::new("-NoProfile"),
+                        OsStr::new("-Command"),
+                        OsStr::new("echo hi"),
+                    ]
+                );
+            }
+        }
+        #[cfg(unix)]
+        assert_eq!(
+            args,
+            [OsStr::new("-c"), OsStr::new("echo hi"), OsStr::new("")]
+        );
     }
 }
