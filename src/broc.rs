@@ -535,27 +535,91 @@ pub fn current_shell() -> String {
     String::new()
 }
 
-/// Cached read/write handle to `/dev/tty`, `None` if it could not be opened.
-pub static TTY_HANDLE: LazyLock<Option<std::fs::File>> = LazyLock::new(|| {
-    std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open("/dev/tty")
-        .map_err(|e| {
-            log::error!("Failed to open global /dev/tty: {e}");
-            e
-        })
-        .ok()
+/// Cached handle to the controlling terminal's input device (`/dev/tty` on
+/// Unix, `CONIN$` on Windows), `None` if it could not be opened.
+pub static TTY_IN: LazyLock<Option<std::fs::File>> = LazyLock::new(|| {
+    #[cfg(unix)]
+    {
+        TTY_OUT.as_ref().and_then(|tty| tty.try_clone().ok())
+    }
+    #[cfg(windows)]
+    {
+        // `CONIN$` is the console input buffer. Requesting both read and write
+        // grants `GENERIC_READ | GENERIC_WRITE` so `GetConsoleMode` /
+        // `SetConsoleMode` succeed on the handle.
+        std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open("CONIN$")
+            .map_err(|e| {
+                log::error!("Failed to open global CONIN$: {e}");
+                e
+            })
+            .ok()
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        None
+    }
 });
 
-/// Returns a single interactive Stdio handle cloned from the global TTY cache.
-/// Falls back to inheriting standard streams if /dev/tty is unavailable.
-pub fn tty_or_inherit() -> Stdio {
-    if let Some(tty_file) = &*TTY_HANDLE {
+/// Cached handle to the controlling terminal's output device (`/dev/tty` on
+/// Unix, `CONOUT$` on Windows), `None` if it could not be opened.
+pub static TTY_OUT: LazyLock<Option<std::fs::File>> = LazyLock::new(|| {
+    #[cfg(unix)]
+    {
+        std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open("/dev/tty")
+            .map_err(|e| {
+                log::error!("Failed to open global /dev/tty: {e}");
+                e
+            })
+            .ok()
+    }
+    #[cfg(windows)]
+    {
+        // `CONOUT$` is the active console screen buffer. `read(true)` grants
+        // `GENERIC_READ`, which `GetConsoleMode` (`IsTerminal` / `IsTty`)
+        // requires in order to recognize the handle as a terminal.
+        std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open("CONOUT$")
+            .map_err(|e| {
+                log::error!("Failed to open global CONOUT$: {e}");
+                e
+            })
+            .ok()
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        None
+    }
+});
+
+/// Returns an interactive input [`Stdio`] handle cloned from [`TTY_IN`].
+/// Falls back to [`Stdio::inherit`] if the controlling terminal is unavailable.
+pub fn tty_in_or_inherit() -> Stdio {
+    if let Some(tty_file) = &*TTY_IN {
         if let Ok(tty_clone) = tty_file.try_clone() {
             return Stdio::from(tty_clone);
         }
-        log::error!("Failed to clone cached /dev/tty file descriptor");
+        log::error!("Failed to clone cached TTY input handle");
+    }
+
+    Stdio::inherit()
+}
+
+/// Returns an interactive output [`Stdio`] handle cloned from [`TTY_OUT`].
+/// Falls back to [`Stdio::inherit`] if the controlling terminal is unavailable.
+pub fn tty_out_or_inherit() -> Stdio {
+    if let Some(tty_file) = &*TTY_OUT {
+        if let Ok(tty_clone) = tty_file.try_clone() {
+            return Stdio::from(tty_clone);
+        }
+        log::error!("Failed to clone cached TTY output handle");
     }
 
     Stdio::inherit()

@@ -8,6 +8,7 @@ license-file = "LICENSE"
 
 [dependencies]
 cfg-if = "1.0"
+dunce = "1.0"
 easy-ext = "1.0"
 libc = "0.2"
 log = "0.4"
