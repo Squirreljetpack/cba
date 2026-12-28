@@ -1,3 +1,13 @@
+## [0.10.0] - 2026-12-28
+
+### 🚀 Features
+
+- *(broc)* Use `Vec<String>` for `SHELL` and pass `-NoProfile` on Windows PowerShell
+
+### 🐛 Bug Fixes
+
+- *(bath)* Simplify Windows verbatim paths, uppercase drive letters, and fix absolute paths on root/drive-relative paths
+
 ## [0.9.2] - 2026-12-22
 
 ### 🚀 Features
