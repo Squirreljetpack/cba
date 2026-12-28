@@ -38,7 +38,8 @@ pub impl<T: AsRef<Path>> T {
 
     /// Render the path with `home_dir` abbreviated to `~`.
     fn display_short(&self, home_dir: &Path) -> String {
-        let path = self.as_ref();
+        let path = simplified(self.as_ref());
+        let home_dir = simplified(home_dir);
         if let Ok(stripped) = path.strip_prefix(home_dir) {
             PathBuf::from("~").join(stripped).to_string_lossy().into()
         } else {
@@ -91,6 +92,11 @@ pub impl<T: AsRef<Path>> T {
 
     /// Prepend base to current path then normalize.
     ///
+    /// On Windows, also resolves root-relative (`\foo`, inheriting `base`'s
+    /// prefix) and drive-relative (`D:foo`, via `std::path::absolute` without
+    /// following symlinks) paths, strips safe verbatim `\\?\` prefixes, and
+    /// uppercases ASCII drive letters.
+    ///
     /// # Example
     /// ```rust
     /// use std::path::Path;
@@ -102,6 +108,30 @@ pub impl<T: AsRef<Path>> T {
     fn abs(&self, base: impl AsRef<Path>) -> PathBuf {
         let path = self.as_ref();
         let base = base.as_ref();
+
+        #[cfg(windows)]
+        {
+            let mut comps = path.components();
+            match (comps.next(), comps.next()) {
+                // Drive-relative (`D:foo`): ask Win32 for that drive's current dir
+                // without resolving symlinks.
+                (Some(Component::Prefix(_)), next) if !matches!(next, Some(Component::RootDir)) => {
+                    let resolved =
+                        std::path::absolute(path).unwrap_or_else(|_| base.join(path).normalize());
+                    return simplify_path(resolved);
+                }
+                // Root-relative (`\foo` or `/foo`): inherit `base`'s drive/UNC prefix
+                // instead of letting `Path::join` drop it.
+                (Some(Component::RootDir), _) => {
+                    if let Some(Component::Prefix(prefix)) = base.components().next() {
+                        let mut combined = prefix.as_os_str().to_os_string();
+                        combined.push(path.as_os_str());
+                        return PathBuf::from(combined).normalize();
+                    }
+                }
+                _ => {}
+            }
+        }
 
         base.join(path).normalize()
     }
@@ -140,8 +170,55 @@ pub impl<T: AsRef<Path>> T {
             }
         }
 
-        ret
+        simplify_path(ret)
     }
+}
+
+/// Borrow `path` with a Windows verbatim `\\?\` prefix stripped when safe to do
+/// so (a zero-cost no-op on non-Windows).
+#[inline]
+pub fn simplified(path: &Path) -> &Path {
+    dunce::simplified(path)
+}
+
+/// Strip a Windows verbatim `\\?\` prefix when safe to do so and normalize
+/// ASCII drive letters (`d:\foo` → `D:\foo`) to uppercase so bytewise path keys
+/// agree with Rust's case-insensitive `Prefix::Disk`.
+///
+/// Zero-allocation fast path when already simplified (and a no-op on non-Windows).
+#[cfg(windows)]
+pub fn simplify_path(mut path: PathBuf) -> PathBuf {
+    let bytes = path.as_os_str().as_encoded_bytes();
+    if bytes.starts_with(br"\\?\") {
+        let s = dunce::simplified(&path);
+        if s.as_os_str().len() != path.as_os_str().len() {
+            path = s.to_path_buf();
+        }
+    }
+
+    let bytes = path.as_os_str().as_encoded_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_lowercase() && bytes[1] == b':' {
+        use std::os::windows::ffi::{OsStrExt, OsStringExt};
+        let mut wide: Vec<u16> = path.as_os_str().encode_wide().collect();
+        wide[0] -= b'a' as u16 - b'A' as u16;
+        return PathBuf::from(OsString::from_wide(&wide));
+    }
+
+    path
+}
+
+/// Strip a Windows verbatim `\\?\` prefix when safe to do so and normalize
+/// ASCII drive letters to uppercase (no-op on non-Windows).
+#[cfg(not(windows))]
+#[inline]
+pub fn simplify_path(path: PathBuf) -> PathBuf {
+    path
+}
+
+/// Like [`std::fs::canonicalize`], but on Windows strips safe verbatim `\\?\`
+/// prefixes and normalizes ASCII drive letters to uppercase.
+pub fn canonicalize(path: impl AsRef<Path>) -> std::io::Result<PathBuf> {
+    dunce::canonicalize(path).map(simplify_path)
 }
 
 /// Render `path` with the user's home directory abbreviated to `~`.
@@ -262,4 +339,78 @@ pub fn bytes_to_os_string(bytes: Vec<u8>) -> OsString {
 /// Note: (Intent is that it's possibly useful for macros).
 pub fn to_string_lossy(s: &impl AsRef<std::ffi::OsStr>) -> std::borrow::Cow<'_, str> {
     s.as_ref().to_string_lossy()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn canonicalize_has_no_verbatim_prefix() {
+        let dir = tempfile::tempdir().unwrap();
+        let canon = canonicalize(dir.path()).unwrap();
+        let s = canon.to_string_lossy();
+        assert!(
+            !s.starts_with(r"\\?\"),
+            "unexpected verbatim prefix in canonical path: {s}"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn simplify_path_strips_verbatim_and_uppercases_drive() {
+        assert_eq!(
+            simplify_path(PathBuf::from(r"\\?\C:\Users\example\project")),
+            PathBuf::from(r"C:\Users\example\project")
+        );
+        assert_eq!(
+            simplify_path(PathBuf::from(r"\\?\d:\Users\example")),
+            PathBuf::from(r"D:\Users\example")
+        );
+        assert_eq!(
+            simplify_path(PathBuf::from(r"c:\Users\example")),
+            PathBuf::from(r"C:\Users\example")
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn abs_handles_windows_drives_and_root_relative() {
+        assert_eq!(
+            Path::new(r"\other\sub").abs(r"D:\work\proj"),
+            PathBuf::from(r"D:\other\sub")
+        );
+        assert_eq!(
+            Path::new("/other/../final").abs(r"d:\work"),
+            PathBuf::from(r"D:\final")
+        );
+        assert_eq!(
+            Path::new(r"e:\data\file.txt").abs(r"C:\Users\me"),
+            PathBuf::from(r"E:\data\file.txt")
+        );
+        assert_eq!(
+            Path::new(r"\\?\c:\Users\me\proj").abs(r"D:\other"),
+            PathBuf::from(r"C:\Users\me\proj")
+        );
+
+        let cwd = std::env::current_dir().unwrap();
+        if let Some(Component::Prefix(p)) = cwd.components().next() {
+            let drive = p.as_os_str().to_string_lossy();
+            let resolved = Path::new(&format!("{drive}sub")).abs(r"Z:\else");
+            assert!(
+                resolved.is_absolute(),
+                "drive-relative path should resolve to absolute: {}",
+                resolved.display()
+            );
+            assert!(resolved.ends_with("sub"));
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn display_short_collapses_verbatim_home_path() {
+        let home = Path::new(r"C:\Users\example");
+        let verbatim = Path::new(r"\\?\C:\Users\example\gh\fist");
+        assert_eq!(verbatim.display_short(home), r"~\gh\fist");
+    }
 }
